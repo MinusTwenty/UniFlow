@@ -48,7 +48,7 @@ private fun LabContent(onBack: () -> Unit) {
     var status by remember { mutableStateOf("") }
     var series by remember { mutableStateOf(false) }
     var currentConfig by remember { mutableStateOf(0 to 0) }
-    var infoOpen by rememberSaveable { mutableStateOf(false) }
+    val processors = remember { processorCount() }
     val busy = job != null
     val optionCount = ScheduleBenchmark.studentCounts.size * ScheduleBenchmark.workerCounts.size
 
@@ -70,7 +70,7 @@ private fun LabContent(onBack: () -> Unit) {
                     }
                     if (all) scaling.add(result) else single = result
                 }
-                status = if (all) "A skálázási mérés befejeződött." else "A mérés befejeződött."
+                status = if (all) "A skálázódási teszt befejeződött." else "A mérés befejeződött."
             } catch (cancelled: CancellationException) {
                 status = "Mérés megszakítva."
                 throw cancelled
@@ -90,18 +90,26 @@ private fun LabContent(onBack: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             LabCard("Mérés beállítása") {
-                Choices("Hallgatók", ScheduleBenchmark.studentCounts, students, !busy) { students = it }
-                Choices("Munkások", ScheduleBenchmark.workerCounts, workers, !busy) { workers = it }
-                Choices("Mért ismétlések", ScheduleBenchmark.repetitionCounts, repetitions, !busy) { repetitions = it }
+                Choices("Hallgatók száma", ScheduleBenchmark.studentCounts, students, !busy) { students = it }
+                Choices("Párhuzamos feldolgozók száma", ScheduleBenchmark.workerCounts, workers, !busy) { workers = it }
+                Text("Elérhető logikai processzorok száma: $processors")
+                Text("A beállítás azt jelzi, legfeljebb hány csoport dolgozhat egyszerre. " +
+                    "Ez eltérhet a logikai processzorok számától, mert több csoport is osztozhat egy processzoron.",
+                    style = MaterialTheme.typography.bodySmall)
+                Choices("Futtatások száma", ScheduleBenchmark.repetitionCounts, repetitions, !busy) { repetitions = it }
+                Text("Minden futtatáskor mindkét változat sorra kerül. A kijelzett idő a sorba rendezett " +
+                    "idők középső értéke, páros darabszámnál a két középső átlaga. Így egy kiugróan " +
+                    "gyors vagy lassú futtatás kevésbé befolyásolja az eredményt.",
+                    style = MaterialTheme.typography.bodySmall)
                 if (!busy) {
-                    Button({ start(false) }, Modifier.fillMaxWidth()) { Text("Benchmark indítása") }
-                    OutlinedButton({ start(true) }, Modifier.fillMaxWidth()) { Text("Scaling Test · $optionCount kombináció") }
+                    Button({ start(false) }, Modifier.fillMaxWidth()) { Text("Teljesítménymérés indítása") }
+                    OutlinedButton({ start(true) }, Modifier.fillMaxWidth()) { Text("Skálázódási teszt · $optionCount kombináció") }
                 } else {
                     val pairFraction = if (current.warmingUp || current.totalPairs == 0) 0f
                         else current.completedPairs.toFloat() / current.totalPairs
                     val fraction = if (series) (scaling.size + pairFraction) / optionCount else pairFraction
                     LinearProgressIndicator(progress = { fraction.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                    if (series) Text("${scaling.size} / $optionCount kész · ${currentConfig.first} hallgató · ${currentConfig.second} munkás")
+                    if (series) Text("${scaling.size} / $optionCount kész · ${currentConfig.first} hallgató · ${currentConfig.second} feldolgozó")
                     val phase = when (current.phase) {
                         BenchmarkPhase.GENERATION -> "Adatgenerálás"
                         BenchmarkPhase.SEQUENTIAL -> "Szekvenciális tervezés"
@@ -111,7 +119,7 @@ private fun LabContent(onBack: () -> Unit) {
                     }
                     Text(phase, style = MaterialTheme.typography.titleMedium)
                     if (current.totalPairs > 0) {
-                        val label = if (current.warmingUp) "Bemelegítés" else "Mért ismétlések"
+                        val label = if (current.warmingUp) "Bemelegítés" else "Futtatások száma"
                         Text("$label · ${current.completedPairs} / ${current.totalPairs} kész")
                     }
                     OutlinedButton({ job?.cancel() }, Modifier.fillMaxWidth()) { Text("Megszakítás") }
@@ -121,20 +129,67 @@ private fun LabContent(onBack: () -> Unit) {
             single?.let { MeasurementCard(it) }
             AssignmentCard(students, workers)
             if (scaling.isNotEmpty()) ScalingResults(scaling.toList())
-            LabCard("Technikai információk") {
-                TextButton({ infoOpen = !infoOpen }) { Text(if (infoOpen) "Részletek bezárása" else "Részletek megnyitása") }
-                if (infoOpen) {
-                    val processors = remember { processorCount() }
-                    Text("Az UniFlow egy hallgató órarendjéből legfeljebb 32 közelgő értesítést tervez. A labor ugyanezt a függvényt futtatja generált órarendeken, rögzített időponttal és véletlenmaggal.")
-                    Text("A szekvenciális változat sorban járja be a hallgatókat. A párhuzamos változat közel azonos méretű blokkokat oszt ki. A munkások saját listát készítenek, majd az eredmények a bemenet sorrendjében egyesülnek.")
-                    Text("Diszpécser: Dispatchers.Default · Elérhető logikai processzorok: $processors")
-                    Text("Két bemelegítő futáspár után a mért futások sorrendje felváltva indul a két változattal. A kijelzett idő a medián. Ezer hallgató felett az azonos méretű részmérések ideje ismétlésenként összeadódik.")
-                    Text("Gyorsulás = szekvenciális idő / párhuzamos idő. Hatékonyság (%) = 100 × gyorsulás / beállított munkásszám.")
-                    Text("Kis órarendkötegnél a feladatok indítása és az eredmények egyesítése hosszabb lehet, mint a több magon megtakarított számítási idő.")
-                }
-            }
+            LabGuide()
             Spacer(Modifier.height(12.dp))
         }
+    }
+}
+
+@Composable
+private fun LabGuide() {
+    var detailsOpen by rememberSaveable { mutableStateOf(false) }
+    LabCard("Hogyan működik a mérés?") {
+        GuideAnswer("Mit párhuzamosítottunk?",
+            "Az UniFlow kiszámítja, hogy a hallgató mikor kapjon értesítést a következő óráiról. " +
+                "A laborban akár több ezer hallgatóhoz generálunk órarendet. Ezek értesítési terveit egymástól függetlenül készíthetjük el.")
+        GuideAnswer("Hogyan működött eredetileg?",
+            "Az alkalmazás a bejelentkezett hallgató órarendjét nézi át, és legfeljebb 32 közelgő értesítést tervez. " +
+                "A labor szekvenciális változata ugyanezt megismétli sorban minden teszthallgatónál.")
+        GuideAnswer("Hogyan működik a párhuzamos változat?",
+            "Minden feldolgozó kap egy csoportot, és sorban elkészíti a hozzá tartozó hallgatók terveit. " +
+                "A végén az eredményeket a hallgatók eredeti sorrendjében egyesítjük.")
+        GuideAnswer("Miért lehet gyorsabb a párhuzamos megoldás?",
+            "Egy hallgató terve elkészíthető a többiek eredménye nélkül. Így több processzormagon egyszerre haladhat a munka.")
+        GuideAnswer("Miért lehet kisebb adatmennyiségnél lassabb?",
+            "A csoportok kiosztása, a feladatok indítása és az eredmények összegyűjtése is időbe kerül. " +
+                "Néhány órarendnél ez tovább tarthat, mint amennyit az egyidejű számolással nyerünk.")
+        GuideAnswer("Mit jelent a gyorsulás?",
+            "Megmutatja, hányszor annyi ideig tartott a szekvenciális futás, mint a párhuzamos. " +
+                "Az 1× azonos időt jelent, 1× felett a párhuzamos változat gyorsabb.")
+        GuideAnswer("Mit jelent a hatékonyság?",
+            "A mért gyorsulást a beállított feldolgozók számához viszonyítjuk. " +
+                "A 100% azt jelenti, hogy a gyorsulás éppen annyiszoros, ahány feldolgozót választottunk.")
+        GuideAnswer("Miért futtatjuk le többször ugyanazt a mérést?",
+            "A telefon közben más feladatokat is végezhet. Több futtatás középső időértéke jobban jellemzi a szokásos futást.")
+        GuideAnswer("Hogyan ellenőrizzük, hogy mindkét algoritmus helyesen működik?",
+            "Ugyanazokat az órarendeket és időpontot adjuk mindkét változatnak. Minden futáspár után " +
+                "hallgatónként összehasonlítjuk az értesítések összes adatát és sorrendjét. Az egyezés azt igazolja, " +
+                "hogy a párhuzamos változat ezen a bemeneten ugyanazt adta, mint az eredeti tervező.")
+        GuideAnswer("Mit mutat meg a skálázódási teszt?",
+            "Több hallgatói létszámot kipróbálunk minden választható feldolgozószámmal. " +
+                "A görbéken látható, melyik mért létszámnál hozott először időnyereséget a párhuzamosítás ezen az eszközön.")
+    }
+    LabCard("Részletes technikai adatok") {
+        TextButton(onClick = { detailsOpen = !detailsOpen }) {
+            Text(if (detailsOpen) "Adatok elrejtése" else "Adatok megjelenítése")
+        }
+        if (detailsOpen) {
+            GuideAnswer("Feldolgozás ütemezése", "A mérés a Dispatchers.Default ütemezőt használja. " +
+                "A párhuzamos változat minden kiosztott csoporthoz külön coroutine-t indít.")
+            GuideAnswer("Bemelegítés és időmérés", "Mindkét változat kétszer lefut bemelegítésként. Ezután felváltva " +
+                "kezdjük a futtatásokat a két változattal. A kijelzett futási idő a mért idők mediánja. " +
+                "A mérés a párhuzamos feladatok indítását és az eredmények egyesítését is tartalmazza.")
+            GuideAnswer("Képletek", "Gyorsulás = szekvenciális futási idő / párhuzamos futási idő.\n" +
+                "Hatékonyság (%) = 100 × gyorsulás / beállított párhuzamos feldolgozók száma.")
+        }
+    }
+}
+
+@Composable
+private fun GuideAnswer(question: String, answer: String) {
+    Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(question, style = MaterialTheme.typography.titleMedium)
+        Text(answer, style = MaterialTheme.typography.bodyMedium, color = UniFlowTheme.colors.textSecondary)
     }
 }
 

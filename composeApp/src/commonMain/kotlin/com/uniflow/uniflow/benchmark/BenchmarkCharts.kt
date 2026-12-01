@@ -33,12 +33,12 @@ private fun Double?.label(unit: String) = this?.let { it.number() + unit } ?: "�
 internal fun MeasurementCard(result: ScheduleBenchmarkResult) {
     val colors = UniFlowTheme.colors
     LabCard("Egyedi mérés") {
-        Text("${result.studentCount} órarend · ${result.workers} munkás · ${result.sequentialSamples.size} mért ismétlés")
+        Text("${result.studentCount} órarend · ${result.workers} feldolgozó · ${result.sequentialSamples.size} futtatás")
         val seq = result.sequentialMedian.ms()
         val par = result.parallelMedian.ms()
         val maximum = maxOf(seq, par)
-        MetricBar("Szekvenciális medián", seq, maximum, colors.warning, " ms")
-        MetricBar("Párhuzamos medián", par, maximum, colors.success, " ms")
+        MetricBar("Szekvenciális futási idő", seq, maximum, colors.warning, " ms")
+        MetricBar("Párhuzamos futási idő", par, maximum, colors.success, " ms")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column { Text("Gyorsulás"); Text(result.speedup.label("×"), style = MaterialTheme.typography.headlineSmall) }
             Column { Text("Hatékonyság"); Text(result.efficiency?.times(100).label("%"), style = MaterialTheme.typography.headlineSmall) }
@@ -66,9 +66,14 @@ private fun MetricBar(label: String, value: Double, maximum: Double, color: Colo
 @Composable
 internal fun AssignmentCard(students: Int, workers: Int) {
     val count = minOf(students, ScheduleBenchmark.batchSize)
-    LabCard("Elméleti munkabeosztás") {
-        Text("A kiválasztott beállítás első ${count} órarendje. A blokkok hallgatói sorszámokat jelölnek.")
-        Text("Szekvenciális · egy sáv")
+    LabCard("Feladatok elosztása") {
+        Text("Az ábra a kiválasztott beállítás elméleti kiosztását mutatja. A blokkokban a hallgatók sorszáma látható.")
+        if (count < students) {
+            Text("A $students órarendet legfeljebb $count fős adagokban dolgozzuk fel. Az ábrán az első adag látható.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        Text("Szekvenciális feldolgozás", style = MaterialTheme.typography.titleMedium)
+        Text("Egy feldolgozó egymás után dolgozza fel az összes hallgató órarendjét.")
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             val groups = minOf(count, 4)
             repeat(groups) { i ->
@@ -77,11 +82,12 @@ internal fun AssignmentCard(students: Int, workers: Int) {
                 TaskBlock(Modifier.weight(1f), first, last, UniFlowTheme.colors.warning)
             }
         }
-        Text("Párhuzamos · $workers beállított munkás")
+        Text("Párhuzamos feldolgozás", style = MaterialTheme.typography.titleMedium)
+        Text("A hallgatók órarendjeit kisebb csoportokra osztjuk, így több feldolgozó egyszerre végezheti el a számításokat.")
         val active = minOf(count, workers)
         repeat(workers) { i ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("M${i + 1}", Modifier.width(40.dp))
+                Text("Feldolgozó ${i + 1}", Modifier.width(110.dp))
                 if (i < active) {
                     val range = studentBlock(count, active, i)
                     TaskBlock(Modifier.weight(1f), range.first + 1, range.last + 1, UniFlowTheme.colors.success)
@@ -104,34 +110,34 @@ internal fun ScalingResults(results: List<ScheduleBenchmarkResult>) {
     val colors = UniFlowTheme.colors
     var workers by remember { mutableIntStateOf(results.first().workers) }
     val rows = results.filter { it.workers == workers }
-    LabCard("Scaling Test · mért eredmények") {
+    LabCard("Skálázódási teszt · mért eredmények") {
         Column(Modifier.horizontalScroll(rememberScrollState())) {
-            TableRow(listOf("Hallgató", "Munkás", "Szekv. ms", "Párh. ms", "Gyorsulás", "Haték.", "Egyezés"))
+            TableRow(listOf("Hallgatók száma", "Feldolgozók száma", "Szekvenciális idő (ms)", "Párhuzamos idő (ms)", "Gyorsulás", "Hatékonyság", "Egyezés"))
             for (r in results) TableRow(listOf(r.studentCount.toString(), r.workers.toString(),
                 r.sequentialMedian.ms().number(), r.parallelMedian.ms().number(), r.speedup.label("×"),
                 r.efficiency?.times(100).label("%"), if (r.resultsMatch) "Igen" else "Nem"))
         }
-        Choices("Diagramok munkásszáma", results.map { it.workers }.distinct(), workers, true) { workers = it }
+        Choices("Párhuzamos feldolgozók száma a diagramokon", results.map { it.workers }.distinct(), workers, true) { workers = it }
         val firstGain = rows.firstOrNull { (it.speedup ?: 0.0) > 1.0 }
-        Text(if (firstGain != null) "Az eddig mért méretek közül először ${firstGain.studentCount} hallgatónál volt gyorsabb a párhuzamos futás ($workers munkás)."
-            else "Az eddig mért méreteknél még nincs igazolt gyorsulás ($workers munkás).")
-        Text("Medián futási idő", style = MaterialTheme.typography.titleMedium)
+        Text(if (firstGain != null) "Az eddigi mérésekben $workers feldolgozóval először ${firstGain.studentCount} hallgatónál volt gyorsabb a párhuzamos futás."
+            else "Az eddigi mérésekben $workers feldolgozóval még nem látható gyorsulás.")
+        Text("Futási idő", style = MaterialTheme.typography.titleMedium)
         LinePlot(listOf(
             Curve("Szekvenciális", colors.warning, rows.map { it.sequentialMedian.ms() }),
             Curve("Párhuzamos", colors.success, rows.map { it.parallelMedian.ms() })
         ), "ms")
         Text("Gyorsulás", style = MaterialTheme.typography.titleMedium)
-        LinePlot(listOf(Curve("$workers munkás", colors.success, rows.map { it.speedup })), "×", 1.0)
-        Text("Hatékonyság munkásszámonként", style = MaterialTheme.typography.titleMedium)
+        LinePlot(listOf(Curve("$workers feldolgozó", colors.success, rows.map { it.speedup })), "×", 1.0)
+        Text("Hatékonyság a feldolgozók száma szerint", style = MaterialTheme.typography.titleMedium)
         val sizes = results.map { it.studentCount }.distinct()
         var size by remember { mutableIntStateOf(sizes.first()) }
-        Choices("Összehasonlított hallgatók", sizes, size, true) { size = it }
+        Choices("Hallgatók száma", sizes, size, true) { size = it }
         val ratings = results.filter { it.studentCount == size }
         val maximum = maxOf(100.0, ratings.maxOf { (it.efficiency ?: 0.0) * 100 })
         ratings.forEach { r ->
             val efficiency = r.efficiency
-            if (efficiency == null) Text("${r.workers} munkás · —")
-            else MetricBar("${r.workers} munkás", efficiency * 100, maximum, colors.success, "%")
+            if (efficiency == null) Text("${r.workers} feldolgozó · —")
+            else MetricBar("${r.workers} feldolgozó", efficiency * 100, maximum, colors.success, "%")
         }
     }
 }
