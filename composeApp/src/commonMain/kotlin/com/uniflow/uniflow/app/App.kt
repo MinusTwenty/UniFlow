@@ -74,7 +74,7 @@ import kotlinx.datetime.number
 import kotlinx.datetime.toLocalDateTime
 
 private enum class MainTab {
-    HOME,
+     HOME,
     TIMETABLE,
     REMINDERS,
     SETTINGS
