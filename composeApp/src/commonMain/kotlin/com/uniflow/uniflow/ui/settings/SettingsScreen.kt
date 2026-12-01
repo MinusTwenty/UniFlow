@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Button
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +31,9 @@ fun SettingsScreen(
     lessonNotificationLeadTime: LessonNotificationLeadTime,
     onLessonNotificationLeadTimeSelected: (LessonNotificationLeadTime) -> Unit,
     onLogout: () -> Unit,
+    debugShortcutVisible: Boolean,
+    onDebugShortcutChange: (Boolean) -> Unit,
+    onOpenLab: () -> Unit,
     onDemoReset: () -> Unit
 ) {
     Column(
@@ -132,6 +138,18 @@ fun SettingsScreen(
                     text = "Demo adatok visszaállítása",
                     onClick = onDemoReset
                 )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        UniFlowGlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Fejlesztői eszközök", style = MaterialTheme.typography.titleMedium,
+                    color = UniFlowTheme.colors.textPrimary)
+                ThemeButton("Performance Lab (Debug)", onOpenLab)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Lebegő Debug gomb", Modifier.weight(1f), color = UniFlowTheme.colors.textPrimary)
+                    Switch(checked = debugShortcutVisible, onCheckedChange = onDebugShortcutChange)
+                }
             }
         }
     }

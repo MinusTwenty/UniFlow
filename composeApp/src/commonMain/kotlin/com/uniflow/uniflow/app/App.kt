@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.dp
 import com.russhwolf.settings.Settings
 import com.uniflow.database.UniFlowDatabase
 import com.uniflow.uniflow.auth.DbAuthRepository
+import com.uniflow.uniflow.benchmark.DebugShortcut
+import com.uniflow.uniflow.benchmark.DebugShortcutSettings
+import com.uniflow.uniflow.benchmark.PerformanceLab
 import com.uniflow.uniflow.data.DatabaseDriverFactory
 import com.uniflow.uniflow.data.provideDatabase
 import com.uniflow.uniflow.data.seed.resetAndReseedDemoData
@@ -118,6 +121,9 @@ fun App(
     databaseDriverFactory: DatabaseDriverFactory
 ) {
     val themeSettings = remember { ThemeSettings(Settings()) }
+    val debugSettings = remember { DebugShortcutSettings(Settings()) }
+    var shortcutVisible by remember { mutableStateOf(debugSettings.visible) }
+    var labOpen by rememberSaveable { mutableStateOf(false) }
     val lessonNotificationSettings = remember { LessonNotificationSettings(Settings()) }
     var isLoggedIn by rememberSaveable { mutableStateOf(false) }
     var loggedInUserId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -389,6 +395,9 @@ fun App(
     LaunchedEffect(Unit) {
         ReminderNotificationScheduler.requestPermissionIfNeeded()
         LessonNotificationScheduler.requestPermissionIfNeeded()
+    }
+    LaunchedEffect(labOpen) {
+        if (labOpen) return@LaunchedEffect
         while (true) {
             nowSec = currentSecondsSinceMidnight()
             today = today()
@@ -547,108 +556,120 @@ fun App(
                             }
                         }
                     ) { innerPadding ->
-                        when (selectedTab) {
-                            MainTab.HOME -> {
-                                val upcomingLessons = if (loggedInUserId != null && activeTerm != null) {
-                                    loadLessonsForDay(
-                                        db = db,
-                                        userId = loggedInUserId!!,
-                                        termId = activeTerm.id,
-                                        dayOfWeek = selectedDayOfWeek
+                        Box(Modifier.fillMaxSize()) {
+                            when (selectedTab) {
+                                MainTab.HOME -> {
+                                    val upcomingLessons = if (loggedInUserId != null && activeTerm != null) {
+                                        loadLessonsForDay(
+                                            db = db,
+                                            userId = loggedInUserId!!,
+                                            termId = activeTerm.id,
+                                            dayOfWeek = selectedDayOfWeek
+                                        )
+                                    } else {
+                                        emptyList()
+                                    }
+
+                                    val currentLesson = upcomingLessons.firstOrNull { lesson ->
+                                        statusFor(lesson, nowSec) == LessonStatus.ACTIVE
+                                    }
+
+                                    val nextLesson = upcomingLessons.firstOrNull { lesson ->
+                                        statusFor(lesson, nowSec) == LessonStatus.UPCOMING
+                                    }
+
+                                    HomeTop(
+                                        modifier = Modifier.padding(innerPadding),
+                                        student = demoStudentInfo(loggedInUserId),
+                                        location = currentLesson?.room ?: "-",
+                                        building = buildingNameFromRoom(currentLesson?.room),
+                                        dateText = todayDisplayText(),
+                                        teacher = currentLesson?.teacher ?: "-",
+                                        nextRoom = nextLesson?.room ?: "-",
+                                        nextTeacher = nextLesson?.teacher ?: "-",
+                                        nextBuilding = buildingNameFromRoom(nextLesson?.room),
+                                        upcoming = upcomingLessons,
+                                        nowTime = nowSec,
+                                        currentDate = today,
+                                        lessonLayoutMode = lessonLayoutMode,
+                                        onLessonLayoutModeChange = { lessonLayoutMode = it },
+                                        activeTerm = activeTerm,
+                                        availableTerms = availableTerms,
+                                        activeTermId = activeTermId,
+                                        onTermSelected = { activeTermId = it },
+                                        onSaveNote = onSaveNote,
+                                        notesForLesson = notesForLesson,
+                                        onDeleteNote = onDeleteNote,
+                                        onUpdateNote = onUpdateNote,
+                                        onSaveReminder = onSaveReminder,
+                                        onUpdateReminder = onUpdateReminder,
+                                        remindersForLesson = remindersForLesson,
+                                        onDeleteReminder = onDeleteReminder,
+                                        onToggleReminderCompleted = onToggleReminderCompleted
                                     )
-                                } else {
-                                    emptyList()
                                 }
 
-                                val currentLesson = upcomingLessons.firstOrNull { lesson ->
-                                    statusFor(lesson, nowSec) == LessonStatus.ACTIVE
+                                MainTab.TIMETABLE -> {
+                                    TimetableScreen(
+                                        modifier = Modifier.padding(innerPadding),
+                                        db = db,
+                                        userId = loggedInUserId,
+                                        activeTerm = activeTerm,
+                                        availableTerms = availableTerms,
+                                        activeTermId = activeTermId,
+                                        onTermSelected = { activeTermId = it },
+                                        onSaveNote = onSaveNote,
+                                        notesForLesson = notesForLesson,
+                                        onDeleteNote = onDeleteNote,
+                                        onUpdateNote = onUpdateNote,
+                                        onSaveReminder = onSaveReminder,
+                                        onUpdateReminder = onUpdateReminder,
+                                        remindersForLesson = remindersForLesson,
+                                        onDeleteReminder = onDeleteReminder,
+                                        onToggleReminderCompleted = onToggleReminderCompleted
+                                    )
                                 }
 
-                                val nextLesson = upcomingLessons.firstOrNull { lesson ->
-                                    statusFor(lesson, nowSec) == LessonStatus.UPCOMING
+                                MainTab.REMINDERS -> {
+                                    RemindersScreen(
+                                        modifier = Modifier.padding(innerPadding),
+                                        reminders = allReminders,
+                                        onUpdateReminder = onUpdateReminder,
+                                        onToggleReminderCompleted = onToggleReminderCompleted,
+                                        onDeleteReminder = onDeleteReminder
+                                    )
                                 }
 
-                                HomeTop(
-                                    modifier = Modifier.padding(innerPadding),
-                                    student = demoStudentInfo(loggedInUserId),
-                                    location = currentLesson?.room ?: "-",
-                                    building = buildingNameFromRoom(currentLesson?.room),
-                                    dateText = todayDisplayText(),
-                                    teacher = currentLesson?.teacher ?: "-",
-                                    nextRoom = nextLesson?.room ?: "-",
-                                    nextTeacher = nextLesson?.teacher ?: "-",
-                                    nextBuilding = buildingNameFromRoom(nextLesson?.room),
-                                    upcoming = upcomingLessons,
-                                    nowTime = nowSec,
-                                    currentDate = today,
-                                    lessonLayoutMode = lessonLayoutMode,
-                                    onLessonLayoutModeChange = { lessonLayoutMode = it },
-                                    activeTerm = activeTerm,
-                                    availableTerms = availableTerms,
-                                    activeTermId = activeTermId,
-                                    onTermSelected = { activeTermId = it },
-                                    onSaveNote = onSaveNote,
-                                    notesForLesson = notesForLesson,
-                                    onDeleteNote = onDeleteNote,
-                                    onUpdateNote = onUpdateNote,
-                                    onSaveReminder = onSaveReminder,
-                                    onUpdateReminder = onUpdateReminder,
-                                    remindersForLesson = remindersForLesson,
-                                    onDeleteReminder = onDeleteReminder,
-                                    onToggleReminderCompleted = onToggleReminderCompleted
-                                )
+                                MainTab.SETTINGS -> {
+                                    SettingsScreen(
+                                        modifier = Modifier.padding(innerPadding),
+                                        selectedTheme = selectedTheme,
+                                        onThemeSelected = {
+                                            selectedTheme = it
+                                            themeSettings.saveTheme(it)
+                                        },
+                                        lessonNotificationLeadTime = lessonNotificationLeadTime,
+                                        onLessonNotificationLeadTimeSelected = {
+                                            lessonNotificationLeadTime = it
+                                            lessonNotificationSettings.saveLeadTime(it)
+                                        },
+                                        onLogout = onLogout,
+                                        debugShortcutVisible = shortcutVisible,
+                                        onDebugShortcutChange = {
+                                            debugSettings.visible = it
+                                            shortcutVisible = it
+                                        },
+                                        onOpenLab = { labOpen = true },
+                                        onDemoReset = onDemoReset
+                                    )
+                                }
                             }
-
-                            MainTab.TIMETABLE -> {
-                                TimetableScreen(
-                                    modifier = Modifier.padding(innerPadding),
-                                    db = db,
-                                    userId = loggedInUserId,
-                                    activeTerm = activeTerm,
-                                    availableTerms = availableTerms,
-                                    activeTermId = activeTermId,
-                                    onTermSelected = { activeTermId = it },
-                                    onSaveNote = onSaveNote,
-                                    notesForLesson = notesForLesson,
-                                    onDeleteNote = onDeleteNote,
-                                    onUpdateNote = onUpdateNote,
-                                    onSaveReminder = onSaveReminder,
-                                    onUpdateReminder = onUpdateReminder,
-                                    remindersForLesson = remindersForLesson,
-                                    onDeleteReminder = onDeleteReminder,
-                                    onToggleReminderCompleted = onToggleReminderCompleted
-                                )
-                            }
-
-                            MainTab.REMINDERS -> {
-                                RemindersScreen(
-                                    modifier = Modifier.padding(innerPadding),
-                                    reminders = allReminders,
-                                    onUpdateReminder = onUpdateReminder,
-                                    onToggleReminderCompleted = onToggleReminderCompleted,
-                                    onDeleteReminder = onDeleteReminder
-                                )
-                            }
-
-                            MainTab.SETTINGS -> {
-                                SettingsScreen(
-                                    modifier = Modifier.padding(innerPadding),
-                                    selectedTheme = selectedTheme,
-                                    onThemeSelected = {
-                                        selectedTheme = it
-                                        themeSettings.saveTheme(it)
-                                    },
-                                    lessonNotificationLeadTime = lessonNotificationLeadTime,
-                                    onLessonNotificationLeadTimeSelected = {
-                                        lessonNotificationLeadTime = it
-                                        lessonNotificationSettings.saveLeadTime(it)
-                                    },
-                                    onLogout = onLogout,
-                                    onDemoReset = onDemoReset
-                                )
+                            if (shortcutVisible) {
+                                DebugShortcut(Modifier.padding(innerPadding), debugSettings) { labOpen = true }
                             }
                         }
                     }
+                    if (labOpen) PerformanceLab(onBack = { labOpen = false })
                 }
             }
         }

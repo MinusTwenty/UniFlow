@@ -30,10 +30,10 @@ fun buildUpcomingLessonSchedules(
     leadTime: LessonNotificationLeadTime,
     fromDate: LocalDate,
     timeZone: TimeZone = TimeZone.currentSystemDefault(),
-    maxSchedules: Int = 32
+    maxSchedules: Int = 32,
+    nowMillis: Long = Clock.System.now().toEpochMilliseconds()
 ): List<LessonNotificationSchedule> {
     val minutesBefore = leadTime.minutesBefore ?: return emptyList()
-    val nowMillis = Clock.System.now().toEpochMilliseconds()
     val schedules = mutableListOf<LessonNotificationSchedule>()
 
     for (offset in 0..42) {
